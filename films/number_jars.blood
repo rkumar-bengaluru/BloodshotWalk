@@ -38,8 +38,8 @@ impl bloodshot.Painter for Jars {
             let eye = if r.tall { v(0.0, 4.8, 21.4) } else { v(0.0, 3.6, 13.4) }
             let aim = v(0.0, 1.35, 0.0)
             if r.close {
-                eye = v(apart + 0.3, 2.3, if r.tall { 10.4 } else { 7.6 })
-                aim = v(apart, 1.2, 0.0)
+                eye = v(apart + 0.3, 2.3, if r.tall { 10.4 } else { 8.8 })
+                aim = v(apart, if r.tall { 1.2 } else { 0.75 }, 0.0)
             }
             let cam = bloodshot.Camera3D.photograph(eye, aim, aim.sub(eye).length(), 0.24, 0.49, 11.0)
             stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {

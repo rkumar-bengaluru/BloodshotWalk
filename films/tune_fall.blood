@@ -155,7 +155,8 @@ priv fn build(tune: str, source: str, tall: bool, close: bool) -> bloodshot.Scen
     let length_ns = bloodshot.ms((length_s * 1000.0 + 0.5).to_u64())
     let track = audio.sfx.Track.new(length_ns, 48000u32)
     track.mix_buffer(sound, 0, 0.0)
-    bloodshot.write_wav_i16("out/tune_fall.wav", track.to_buffer())?
+    // An even loudness: a loud song would otherwise fail the sound check before the render.
+    bloodshot.write_wav_i16("out/tune_fall.wav", track.master_clean(-18.0, -2.0))?
     let g = bloodshot.Geometry3D {}
     let seq = bloodshot.Seq.new()
     let _ = seq.beat("Tune")
