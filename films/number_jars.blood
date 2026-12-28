@@ -15,6 +15,7 @@ priv struct Jars {
     left: bloodshot.Flight3D
     right: bloodshot.Flight3D
     marbles: [u64; 2]
+    tall: bool
     key: str
     key_w: f32
     names: Vec<str>
@@ -31,7 +32,9 @@ impl bloodshot.Painter for Jars {
     fn draw(r: Jars, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
         view.stack("jars", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut view =>
             let t = bloodshot.secs(sample.t_ns)
-            let eye = v(0.0, 3.6, 13.4)
+            // A tall picture sees less to the sides: boxes closer together, camera further back.
+            let apart = if r.tall { 1.4 } else { APART }
+            let eye = if r.tall { v(0.0, 4.8, 21.4) } else { v(0.0, 3.6, 13.4) }
             let aim = v(0.0, 1.35, 0.0)
             let cam = bloodshot.Camera3D.photograph(eye, aim, aim.sub(eye).length(), 0.24, 0.49, 11.0)
             stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
@@ -43,7 +46,7 @@ impl bloodshot.Painter for Jars {
             ]
             let wood = bloodshot.Material3D { albedo: v(0.80, 0.70, 0.56), roughness: 0.6 }
             for side in 0..2 {
-                let x = if side == 0 { -APART } else { APART }
+                let x = if side == 0 { -apart } else { apart }
                 for i in 0..r.marbles[side] {
                     let pose = if side == 0 { r.left.at(i, t) } else { r.right.at(i, t) }
                     pose.origin = pose.origin.add(v(x, 0.0, 0.0))
@@ -72,17 +75,20 @@ impl bloodshot.Painter for Jars {
             stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
                 log_contrast: 1.03, bloom_threshold: 1.6, bloom_intensity: 0.03, bloom_radius_px: 18.0, vignette: 0.12
             })
+            let middle: f32 = if r.tall { 270.0 } else { 480.0 }
+            let gap: f32 = if r.tall { 126.0 } else { 195.0 }
+            let below: f32 = if r.tall { 650.0 } else { 446.0 }
             let paper = ui.Color.srgb(246u8, 240u8, 218u8, 1.0)
             bloodshot.draw_text_spec(mut view, mut stage, "key", r.key, bloodshot.TextSpec {
-                x: 480.0 - 0.5 * r.key_w, y: 40.0, size_pt: 20.0, face: ui.FACE_MEDIUM, ink: paper
+                x: middle - 0.5 * r.key_w, y: if r.tall { 190.0 } else { 40.0 }, size_pt: 20.0, face: ui.FACE_MEDIUM, ink: paper
             })
             for side in 0..2 {
-                let x: f32 = if side == 0 { 285.0 } else { 675.0 }
+                let x: f32 = if side == 0 { middle - gap } else { middle + gap }
                 bloodshot.draw_text_spec(mut view, mut stage, "count$side", r.counts[side], bloodshot.TextSpec {
-                    x: x - 0.5 * r.count_w[side], y: 446.0, size_pt: 34.0, face: ui.FACE_MEDIUM, ink: paper
+                    x: x - 0.5 * r.count_w[side], y: below, size_pt: 34.0, face: ui.FACE_MEDIUM, ink: paper
                 })
                 bloodshot.draw_text_spec(mut view, mut stage, "name$side", r.names[side], bloodshot.TextSpec {
-                    x: x - 0.5 * r.name_w[side], y: 490.0, size_pt: 20.0, face: ui.FACE_MEDIUM, ink: paper
+                    x: x - 0.5 * r.name_w[side], y: below + 44.0, size_pt: 20.0, face: ui.FACE_MEDIUM, ink: paper
                 })
             }
         }
@@ -133,7 +139,7 @@ priv fn pour(count: u64, hull: bloodshot.Support3D) -> bloodshot.Flight3D fails 
     bin.toss(start.view_of(), hulls.view_of(), 5.0)?
 }
 
-priv fn build(path: str) -> bloodshot.Scene<Jars> needs { std.sys.Fs, std.sys.Stdio, bloodshot.TextHost } fails { bloodshot.Error } {
+priv fn build(path: str, tall: bool) -> bloodshot.Scene<Jars> needs { std.sys.Fs, std.sys.Stdio, bloodshot.TextHost } fails { bloodshot.Error } {
     let text = try { std.sys.Fs.read_text(path)? } catch {
         std.sys.IoError { .. } => fail bloodshot.err(bloodshot.ErrorKind.Io, "cannot read $path")
         _ => fail bloodshot.err(bloodshot.ErrorKind.Io, "$path is not text")
@@ -182,10 +188,10 @@ priv fn build(path: str) -> bloodshot.Scene<Jars> needs { std.sys.Fs, std.sys.St
     let _ = seq.beat("Pour")
     seq.seek(bloodshot.ms(LENGTH_MS))
     bloodshot.Scene<Jars> {
-        title: "Number Jars", duration_ns: bloodshot.ms(LENGTH_MS), spec: bloodshot.CanvasSpec.hd1080p60()
+        title: "Number Jars", duration_ns: bloodshot.ms(LENGTH_MS), spec: canvas(tall)
         tl: seq.compile_timeline()?, audio: [bloodshot.AudioClip.single("out/number_jars.wav")]
         rig: Jars {
-            left: move left, right: move right, marbles
+            left: move left, right: move right, marbles, tall
             key_w: bloodshot.exact_advance(key, 20.0, ui.FACE_MEDIUM), key: move key
             name_w: [bloodshot.exact_advance(names[0], 20.0, ui.FACE_MEDIUM), bloodshot.exact_advance(names[1], 20.0, ui.FACE_MEDIUM)]
             count_w: [bloodshot.exact_advance(counts[0], 34.0, ui.FACE_MEDIUM), bloodshot.exact_advance(counts[1], 34.0, ui.FACE_MEDIUM)]
@@ -198,14 +204,21 @@ priv fn build(path: str) -> bloodshot.Scene<Jars> needs { std.sys.Fs, std.sys.St
     }
 }
 
+/// 1920x1080, or 1080x1920 for phones.
+priv fn canvas(tall: bool) -> bloodshot.CanvasSpec {
+    let c = bloodshot.CanvasSpec.hd1080p60()
+    if tall { c.with_size_px(c.height_px, c.width_px) } else { c }
+}
+
 /// Reads the controls, then renders.
 priv fn film(move params: bloodshot.FilmParams) -> u8 needs {
     std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, bloodshot.Host, bloodshot.TextHost
 } fails { bloodshot.Error } {
     params.apply_cli_overrides()?
     let data = params.text(bloodshot.TextParam { name: "data", initial: "samples/numbers.csv", min_bytes: 1, max_bytes: 1000, help: "A CSV with a header and two rows: label,number" })?
+    let shape = params.choice(bloodshot.ChoiceParam { name: "shape", initial: "wide", choices: ["wide", "tall"], domain: .Camera, help: "wide is 1920x1080, tall is 1080x1920 for phones" })?
     match params.finish()? {
-        .Some(opts) => bloodshot.run_scene_cli(build(data)?, opts)
+        .Some(opts) => bloodshot.run_scene_cli(build(data, shape == "tall")?, opts)
         .None => 0u8
     }
 }

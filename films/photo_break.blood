@@ -11,7 +11,7 @@ priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
 
 /// What --set can change without touching the film.
 @derive(Copy)
-priv struct Look { gravity: f32, light: f32, gloss: f32, pieces: u64 }
+priv struct Look { gravity: f32, light: f32, gloss: f32, pieces: u64, tall: bool }
 
 priv struct Tile {
     chips: Vec<bloodshot.PanelChip3D>
@@ -35,7 +35,9 @@ impl bloodshot.Painter for Tile {
             // A short, decaying kick of the camera at the impact.
             let after = std.num.max<f32>(0.0, t - HIT_S)
             let kick = if t < HIT_S { 0.0 } else { 0.07 * std.f32.exp(-9.0 * after) * std.f32.sin(52.0 * after) }
-            let eye = v(1.3 - 0.25 * t, 2.7 + kick, 11.4 - 0.45 * t)
+            // A tall picture sees less to the sides, so step back.
+            let away = if r.look.tall { 1.3 } else { 1.0 }
+            let eye = v(1.3 - 0.25 * t, 2.7 + kick, (11.4 - 0.45 * t) * away)
             let aim = v(0.0, 2.0 - 0.12 * t + kick, 0.0)
             let cam = bloodshot.Camera3D.photograph(eye, aim, aim.sub(eye).length(), 0.24, 0.49, 8.0)
             stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
@@ -119,7 +121,7 @@ priv fn build(path: str, look: Look) -> bloodshot.Scene<Tile> needs { std.sys.Fs
     let _ = seq.beat("Break")
     seq.seek(bloodshot.ms(LENGTH_MS))
     bloodshot.Scene<Tile> {
-        title: "Photo Break", duration_ns: bloodshot.ms(LENGTH_MS), spec: bloodshot.CanvasSpec.hd1080p60()
+        title: "Photo Break", duration_ns: bloodshot.ms(LENGTH_MS), spec: canvas(look.tall)
         tl: seq.compile_timeline()?, audio: [bloodshot.AudioClip.single("out/photo_break.wav")]
         rig: Tile {
             chips: move chips, flight: move flight, photo, look
@@ -127,6 +129,12 @@ priv fn build(path: str, look: Look) -> bloodshot.Scene<Tile> needs { std.sys.Fs
         }
         geometry: move g
     }
+}
+
+/// 1920x1080, or 1080x1920 for phones.
+priv fn canvas(tall: bool) -> bloodshot.CanvasSpec {
+    let c = bloodshot.CanvasSpec.hd1080p60()
+    if tall { c.with_size_px(c.height_px, c.width_px) } else { c }
 }
 
 /// Reads the controls, then renders.
@@ -139,8 +147,9 @@ priv fn film(move params: bloodshot.FilmParams) -> u8 needs {
     let light = params.float(bloodshot.FloatParam { name: "light", domain: .Look, initial: -5.0, min: -9.0, max: 9.0, help: "Main light, from left (-9) to right (9)" })?
     let gloss = params.float(bloodshot.FloatParam { name: "gloss", domain: .Look, initial: 0.5, min: 0.0, max: 1.0, help: "Shine of the glaze" })?
     let pieces = params.integer(bloodshot.IntParam { name: "pieces", domain: .Geo, initial: 9, min: 3, max: 16, help: "Pieces along each side" })?
+    let shape = params.choice(bloodshot.ChoiceParam { name: "shape", initial: "wide", choices: ["wide", "tall"], domain: .Camera, help: "wide is 1920x1080, tall is 1080x1920 for phones" })?
     match params.finish()? {
-        .Some(opts) => bloodshot.run_scene_cli(build(photo, Look { gravity: gravity.to_f32(), light: light.to_f32(), gloss: gloss.to_f32(), pieces: pieces.to_u64() })?, opts)
+        .Some(opts) => bloodshot.run_scene_cli(build(photo, Look { gravity: gravity.to_f32(), light: light.to_f32(), gloss: gloss.to_f32(), pieces: pieces.to_u64(), tall: shape == "tall" })?, opts)
         .None => 0u8
     }
 }

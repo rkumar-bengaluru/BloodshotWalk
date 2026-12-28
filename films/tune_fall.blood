@@ -10,7 +10,7 @@ priv const GAP: f32 = 0.86
 priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
 
 @derive(Copy)
-priv struct Row { notes: [f32; 8], length_s: f32, stone: bloodshot.MeshId, sweep: bloodshot.MeshId, card: bloodshot.MeshId }
+priv struct Row { notes: [f32; 8], length_s: f32, tall: bool, stone: bloodshot.MeshId, sweep: bloodshot.MeshId, card: bloodshot.MeshId }
 
 /// How far domino i may lean before its top edge passes the face of a neighbour leaning by `next`.
 priv fn lean_limit(next: f32) -> f32 {
@@ -54,8 +54,9 @@ impl bloodshot.Painter for Row {
             let t = bloodshot.secs(sample.t_ns)
             // One slow move from the first domino towards the last, however long the tune is.
             let u = t / r.length_s
-            let eye = v(-2.4 + 3.5 * u, 3.5, 11.9)
-            let aim = v(-0.5 + 1.12 * u, 0.75, 0.0)
+            // Tall, look along the row, with the dominoes falling towards the camera.
+            let eye = if r.tall { v(14.6 - 0.9 * u, 9.4 - 0.6 * u, 8.2) } else { v(-2.4 + 3.5 * u, 3.5, 11.9) }
+            let aim = if r.tall { v(0.8 + 1.1 * u, 0.5, 0.0) } else { v(-0.5 + 1.12 * u, 0.75, 0.0) }
             let cam = bloodshot.Camera3D.photograph(eye, aim, aim.sub(eye).length(), 0.24, 0.49, 8.0)
             stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
                 spp: 48u32, bounces: 5u32, sample_key: .Some(77u64), denoise_passes: 3u32, coverage_filter: 0.62
@@ -130,7 +131,7 @@ priv fn read_times(path: str) -> Vec<f32> needs { std.sys.Fs } fails { bloodshot
     out
 }
 
-priv fn build(tune: str, source: str) -> bloodshot.Scene<Row> needs { std.sys.Fs, std.sys.Stdio, bloodshot.TextHost } fails { bloodshot.Error } {
+priv fn build(tune: str, source: str, tall: bool) -> bloodshot.Scene<Row> needs { std.sys.Fs, std.sys.Stdio, bloodshot.TextHost } fails { bloodshot.Error } {
     let sound = bloodshot.read_wav(tune)?
     let times = if source == "auto" { choose(bloodshot.detect_beats(sound).onsets_ns.view_of()) } else { read_times(source)? }
     if times.len() != COUNT {
@@ -156,15 +157,21 @@ priv fn build(tune: str, source: str) -> bloodshot.Scene<Row> needs { std.sys.Fs
     let _ = seq.beat("Tune")
     seq.seek(length_ns)
     bloodshot.Scene<Row> {
-        title: "Tune Fall", duration_ns: length_ns, spec: bloodshot.CanvasSpec.hd1080p60()
+        title: "Tune Fall", duration_ns: length_ns, spec: canvas(tall)
         tl: seq.compile_timeline()?, audio: [bloodshot.AudioClip.single("out/tune_fall.wav")]
         rig: Row {
-            notes, length_s
+            notes, length_s, tall
             stone: g.add(bloodshot.Mesh3D.slab(v(THICK, TALL, 1.0), 0.04))
             sweep: g.add(bloodshot.Mesh3D.cyclorama(50.0, 14.0, -10.0, 4.0, 16.0)), card: g.add(bloodshot.Mesh3D.panel())
         }
         geometry: move g
     }
+}
+
+/// 1920x1080, or 1080x1920 for phones.
+priv fn canvas(tall: bool) -> bloodshot.CanvasSpec {
+    let c = bloodshot.CanvasSpec.hd1080p60()
+    if tall { c.with_size_px(c.height_px, c.width_px) } else { c }
 }
 
 /// Reads the controls, then renders.
@@ -174,8 +181,9 @@ priv fn film(move params: bloodshot.FilmParams) -> u8 needs {
     params.apply_cli_overrides()?
     let tune = params.text(bloodshot.TextParam { name: "tune", initial: "samples/tune.wav", min_bytes: 1, max_bytes: 1000, help: "Your music, as a WAV file" })?
     let notes = params.text(bloodshot.TextParam { name: "notes", initial: "samples/notes.txt", min_bytes: 1, max_bytes: 1000, help: "Eight times in seconds, one a line, or auto to listen for them" })?
+    let shape = params.choice(bloodshot.ChoiceParam { name: "shape", initial: "wide", choices: ["wide", "tall"], domain: .Camera, help: "wide is 1920x1080, tall is 1080x1920 for phones" })?
     match params.finish()? {
-        .Some(opts) => bloodshot.run_scene_cli(build(tune, notes)?, opts)
+        .Some(opts) => bloodshot.run_scene_cli(build(tune, notes, shape == "tall")?, opts)
         .None => 0u8
     }
 }

@@ -51,9 +51,9 @@ in after `photo=` to fill in its path. If the path has spaces, put quotes round 
 Make a file `my.csv` with a header and two rows. The second word of the header is written under each number:
 
 ```
-city,mm of rain
-Mumbai,2168
-Bengaluru,970
+fruit,sold this week
+Apples,240
+Mangoes,85
 ```
 
 ```sh
@@ -91,6 +91,14 @@ scripts/film.sh photo_break --params             # every setting and its limits
 ```
 
 Each run replaces `out/photo_break.mp4`, so rename the ones you want to keep.
+
+## For phones
+
+Every film can also be made tall, 1080x1920, with its own camera so nothing is cut off at the sides:
+
+```sh
+scripts/film.sh photo_break --set shape=tall
+```
 
 ## Quicker tries, and a finer picture
 
