@@ -16,6 +16,7 @@ priv struct Jars {
     right: bloodshot.Flight3D
     marbles: [u64; 2]
     tall: bool
+    close: bool
     key: str
     key_w: f32
     names: Vec<str>
@@ -31,11 +32,15 @@ priv struct Jars {
 impl bloodshot.Painter for Jars {
     fn draw(r: Jars, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
         view.stack("jars", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut view =>
-            let t = bloodshot.secs(sample.t_ns)
+            let t = if r.close { 0.5 * bloodshot.secs(sample.t_ns) } else { bloodshot.secs(sample.t_ns) }
             // A tall picture sees less to the sides: boxes closer together, camera further back.
             let apart = if r.tall { 1.4 } else { APART }
             let eye = if r.tall { v(0.0, 4.8, 21.4) } else { v(0.0, 3.6, 13.4) }
             let aim = v(0.0, 1.35, 0.0)
+            if r.close {
+                eye = v(apart + 0.3, 2.3, if r.tall { 10.4 } else { 7.6 })
+                aim = v(apart, 1.2, 0.0)
+            }
             let cam = bloodshot.Camera3D.photograph(eye, aim, aim.sub(eye).length(), 0.24, 0.49, 11.0)
             stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
                 spp: 48u32, bounces: 6u32, sample_key: .Some(77u64), denoise_passes: 3u32, coverage_filter: 0.62, split_glass: true
@@ -77,13 +82,14 @@ impl bloodshot.Painter for Jars {
             })
             let middle: f32 = if r.tall { 270.0 } else { 480.0 }
             let gap: f32 = if r.tall { 126.0 } else { 195.0 }
-            let below: f32 = if r.tall { 650.0 } else { 446.0 }
+            let below: f32 = if r.close && r.tall { 760.0 } else if r.tall { 650.0 } else { 446.0 }
             let paper = ui.Color.srgb(246u8, 240u8, 218u8, 1.0)
-            bloodshot.draw_text_spec(mut view, mut stage, "key", r.key, bloodshot.TextSpec {
+            if !r.close { bloodshot.draw_text_spec(mut view, mut stage, "key", r.key, bloodshot.TextSpec {
                 x: middle - 0.5 * r.key_w, y: if r.tall { 750.0 } else { 40.0 }, size_pt: 20.0, face: ui.FACE_MEDIUM, ink: paper
-            })
+            }) }
             for side in 0..2 {
-                let x: f32 = if side == 0 { middle - gap } else { middle + gap }
+                if r.close && side == 0 { continue }
+                let x: f32 = if r.close { middle } else if side == 0 { middle - gap } else { middle + gap }
                 bloodshot.draw_text_spec(mut view, mut stage, "count$side", r.counts[side], bloodshot.TextSpec {
                     x: x - 0.5 * r.count_w[side], y: below, size_pt: 34.0, face: ui.FACE_MEDIUM, ink: paper
                 })
@@ -139,7 +145,7 @@ priv fn pour(count: u64, hull: bloodshot.Support3D) -> bloodshot.Flight3D fails 
     bin.toss(start.view_of(), hulls.view_of(), 5.0)?
 }
 
-priv fn build(path: str, tall: bool) -> bloodshot.Scene<Jars> needs { std.sys.Fs, std.sys.Stdio, bloodshot.TextHost } fails { bloodshot.Error } {
+priv fn build(path: str, tall: bool, close: bool) -> bloodshot.Scene<Jars> needs { std.sys.Fs, std.sys.Stdio, bloodshot.TextHost } fails { bloodshot.Error } {
     let text = try { std.sys.Fs.read_text(path)? } catch {
         std.sys.IoError { .. } => fail bloodshot.err(bloodshot.ErrorKind.Io, "cannot read $path")
         _ => fail bloodshot.err(bloodshot.ErrorKind.Io, "$path is not text")
@@ -174,10 +180,12 @@ priv fn build(path: str, tall: bool) -> bloodshot.Scene<Jars> needs { std.sys.Fs
         let n: u64 = 0
         let quiet = marbles[side] < 40
         for hit in (if side == 0 { left.impacts.view_of() } else { right.impacts.view_of() }) {
+            let at = if close { 2.0 * hit.time_s } else { hit.time_s }
+            if close && (side == 0 || at > LENGTH_MS.to_f32() / 1000.0) { continue }
             if marbles[side] == 0 || (!quiet && hit.speed < 1.5) { continue }
             n += 1
             if !quiet && n % 5 != 0 { continue }
-            track.add_harmonic_tick(hit.time_s.to_f64(), 1500.0 + (hit.piece * 137 % 1500).to_f64()
+            track.add_harmonic_tick(at.to_f64(), 1500.0 + (hit.piece * 137 % 1500).to_f64()
                                     if side == 0 { -0.4 } else { 0.4 }
                                     if quiet { -20.0 } else { -36.0 + 1.6 * std.num.min<f32>(hit.speed, 8.0) })
         }
@@ -191,7 +199,7 @@ priv fn build(path: str, tall: bool) -> bloodshot.Scene<Jars> needs { std.sys.Fs
         title: "Number Jars", duration_ns: bloodshot.ms(LENGTH_MS), spec: canvas(tall)
         tl: seq.compile_timeline()?, audio: [bloodshot.AudioClip.single("out/number_jars.wav")]
         rig: Jars {
-            left: move left, right: move right, marbles, tall
+            left: move left, right: move right, marbles, tall, close
             key_w: bloodshot.exact_advance(key, 20.0, ui.FACE_MEDIUM), key: move key
             name_w: [bloodshot.exact_advance(names[0], 20.0, ui.FACE_MEDIUM), bloodshot.exact_advance(names[1], 20.0, ui.FACE_MEDIUM)]
             count_w: [bloodshot.exact_advance(counts[0], 34.0, ui.FACE_MEDIUM), bloodshot.exact_advance(counts[1], 34.0, ui.FACE_MEDIUM)]
@@ -216,9 +224,10 @@ priv fn film(move params: bloodshot.FilmParams) -> u8 needs {
 } fails { bloodshot.Error } {
     params.apply_cli_overrides()?
     let data = params.text(bloodshot.TextParam { name: "data", initial: "samples/numbers.csv", min_bytes: 1, max_bytes: 1000, help: "A CSV with a header and two rows: label,number" })?
+    let shot = params.choice(bloodshot.ChoiceParam { name: "shot", initial: "whole", choices: ["whole", "close"], domain: .Camera, help: "whole, or close: only the second box, at half speed" })?
     let shape = params.choice(bloodshot.ChoiceParam { name: "shape", initial: "wide", choices: ["wide", "tall"], domain: .Camera, help: "wide is 1920x1080, tall is 1080x1920 for phones" })?
     match params.finish()? {
-        .Some(opts) => bloodshot.run_scene_cli(build(data, shape == "tall")?, opts)
+        .Some(opts) => bloodshot.run_scene_cli(build(data, shape == "tall", shot == "close")?, opts)
         .None => 0u8
     }
 }

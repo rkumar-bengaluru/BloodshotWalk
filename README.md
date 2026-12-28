@@ -92,6 +92,16 @@ scripts/film.sh photo_break --params             # every setting and its limits
 
 Each run replaces `out/photo_break.mp4`, so rename the ones you want to keep.
 
+## A closer look
+
+Each film has a second camera:
+
+```sh
+scripts/film.sh photo_break --set shot=close     # the landing, near and six times slower
+scripts/film.sh number_jars --set shot=close     # only the second box, at half speed
+scripts/film.sh tune_fall --set shot=close       # near the last four dominoes
+```
+
 ## For phones
 
 Every film can also be made tall, 1080x1920, with its own camera so nothing is cut off at the sides:

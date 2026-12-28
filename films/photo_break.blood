@@ -6,12 +6,15 @@ priv const HIT_S: f32 = 0.95
 priv const DROP: f32 = 1.35
 priv const SIDE: f32 = 3.0
 priv const LENGTH_MS: u64 = 3500
+// The close shot starts here and runs at a sixth of the speed.
+priv const CLOSE_FROM_S: f32 = 0.87
+priv const CLOSE_SPEED: f32 = 0.1666667
 
 priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
 
 /// What --set can change without touching the film.
 @derive(Copy)
-priv struct Look { gravity: f32, light: f32, gloss: f32, pieces: u64, tall: bool }
+priv struct Look { gravity: f32, light: f32, gloss: f32, pieces: u64, tall: bool, close: bool }
 
 priv struct Tile {
     chips: Vec<bloodshot.PanelChip3D>
@@ -20,6 +23,14 @@ priv struct Tile {
     look: Look
     sweep: bloodshot.MeshId
     card: bloodshot.MeshId
+}
+
+/// When something at t seconds is seen in the film.
+priv fn on_film(t: f32, close: bool) -> f32 { if close { (t - CLOSE_FROM_S) / CLOSE_SPEED } else { t } }
+
+test "photo_break: the close shot opens just before the landing" {
+    let hit = on_film(HIT_S, true)
+    assert hit > 0.3 && hit < 0.6 && on_film(HIT_S, false) == HIT_S
 }
 
 /// The tile always lands at HIT_S. With weak gravity it is already falling when the film starts.
@@ -31,7 +42,7 @@ priv fn lift(t: f32, gravity: f32) -> f32 {
 impl bloodshot.Painter for Tile {
     fn draw(r: Tile, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
         view.stack("tile", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _view =>
-            let t = bloodshot.secs(sample.t_ns)
+            let t = if r.look.close { CLOSE_FROM_S + CLOSE_SPEED * bloodshot.secs(sample.t_ns) } else { bloodshot.secs(sample.t_ns) }
             // A short, decaying kick of the camera at the impact.
             let after = std.num.max<f32>(0.0, t - HIT_S)
             let kick = if t < HIT_S { 0.0 } else { 0.07 * std.f32.exp(-9.0 * after) * std.f32.sin(52.0 * after) }
@@ -39,6 +50,10 @@ impl bloodshot.Painter for Tile {
             let away = if r.look.tall { 1.3 } else { 1.0 }
             let eye = v(1.3 - 0.25 * t, 2.7 + kick, (11.4 - 0.45 * t) * away)
             let aim = v(0.0, 2.0 - 0.12 * t + kick, 0.0)
+            if r.look.close {
+                eye = v(1.5, 1.0 + 0.4 * kick, 6.6 * away)
+                aim = v(0.15, 1.05 + 0.4 * kick, 0.0)
+            }
             let cam = bloodshot.Camera3D.photograph(eye, aim, aim.sub(eye).length(), 0.24, 0.49, 8.0)
             stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
                 spp: 48u32, bounces: 5u32, sample_key: .Some(77u64), denoise_passes: 3u32, coverage_filter: 0.62
@@ -105,13 +120,14 @@ priv fn build(path: str, look: Look) -> bloodshot.Scene<Tile> needs { std.sys.Fs
     let bin = bloodshot.Bin3D { low: v(-9.0, 0.0, -6.0), high: v(9.0, 9.0, 7.0), gravity: look.gravity, restitution: 0.3, friction: 0.3 }
     let flight = bin.toss(start.view_of(), hulls.view_of(), 2.6)?
     let track = audio.sfx.Track.new(bloodshot.ms(LENGTH_MS), 48000u32)
-    track.add_cinema_impact(HIT_S.to_f64(), 120.0, -8.0)
+    track.add_cinema_impact(on_film(HIT_S, look.close).to_f64(), 120.0, -8.0)
     let n: u64 = 0
     for hit in flight.impacts.view_of() {
-        if hit.speed < 1.0 { continue }
+        let at = on_film(HIT_S + hit.time_s, look.close)
+        if hit.speed < 1.0 || at > LENGTH_MS.to_f32() / 1000.0 { continue }
         n += 1
         if n > 40 && n % 4 != 0 && hit.time_s < 0.35 { continue }
-        track.add_harmonic_tick((HIT_S + hit.time_s).to_f64(), 2100.0 + (hit.piece * 137 % 2600).to_f64()
+        track.add_harmonic_tick(at.to_f64(), 2100.0 + (hit.piece * 137 % 2600).to_f64()
                                 ui.clamp01(0.5 + hit.point.x * 0.12) * 2.0 - 1.0, -34.0 + 2.2 * std.num.min<f32>(hit.speed, 6.0))
     }
     bloodshot.write_wav_i16("out/photo_break.wav", track.master_clean(-18.0, -2.0))?
@@ -147,9 +163,10 @@ priv fn film(move params: bloodshot.FilmParams) -> u8 needs {
     let light = params.float(bloodshot.FloatParam { name: "light", domain: .Look, initial: -5.0, min: -9.0, max: 9.0, help: "Main light, from left (-9) to right (9)" })?
     let gloss = params.float(bloodshot.FloatParam { name: "gloss", domain: .Look, initial: 0.5, min: 0.0, max: 1.0, help: "Shine of the glaze" })?
     let pieces = params.integer(bloodshot.IntParam { name: "pieces", domain: .Geo, initial: 9, min: 3, max: 16, help: "Pieces along each side" })?
+    let shot = params.choice(bloodshot.ChoiceParam { name: "shot", initial: "whole", choices: ["whole", "close"], domain: .Camera, help: "whole, or close: the landing, near and slowed six times" })?
     let shape = params.choice(bloodshot.ChoiceParam { name: "shape", initial: "wide", choices: ["wide", "tall"], domain: .Camera, help: "wide is 1920x1080, tall is 1080x1920 for phones" })?
     match params.finish()? {
-        .Some(opts) => bloodshot.run_scene_cli(build(photo, Look { gravity: gravity.to_f32(), light: light.to_f32(), gloss: gloss.to_f32(), pieces: pieces.to_u64(), tall: shape == "tall" })?, opts)
+        .Some(opts) => bloodshot.run_scene_cli(build(photo, Look { gravity: gravity.to_f32(), light: light.to_f32(), gloss: gloss.to_f32(), pieces: pieces.to_u64(), tall: shape == "tall", close: shot == "close" })?, opts)
         .None => 0u8
     }
 }
