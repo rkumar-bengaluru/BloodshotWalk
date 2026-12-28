@@ -1,0 +1,155 @@
+/// Photo Break. Your photo, printed on a ceramic tile, falls and shatters.
+/// Try --params, then --set photo=my.jpg, --set gravity=5, --set light=5 or --set pieces=5.
+namespace bloodshot.photo_break
+
+priv const HIT_S: f32 = 0.95
+priv const DROP: f32 = 1.35
+priv const SIDE: f32 = 3.0
+priv const LENGTH_MS: u64 = 3500
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+/// What --set can change without touching the film.
+@derive(Copy)
+priv struct Look { gravity: f32, light: f32, gloss: f32, pieces: u64 }
+
+priv struct Tile {
+    chips: Vec<bloodshot.PanelChip3D>
+    flight: bloodshot.Flight3D
+    photo: bloodshot.Map3D
+    look: Look
+    sweep: bloodshot.MeshId
+    card: bloodshot.MeshId
+}
+
+/// The tile always lands at HIT_S. With weak gravity it is already falling when the film starts.
+priv fn lift(t: f32, gravity: f32) -> f32 {
+    let u = std.num.max<f32>(0.0, t - (HIT_S - std.f32.sqrt(2.0 * DROP / gravity)))
+    std.num.max<f32>(0.0, DROP - 0.5 * gravity * u * u)
+}
+
+impl bloodshot.Painter for Tile {
+    fn draw(r: Tile, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
+        view.stack("tile", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _view =>
+            let t = bloodshot.secs(sample.t_ns)
+            // A short, decaying kick of the camera at the impact.
+            let after = std.num.max<f32>(0.0, t - HIT_S)
+            let kick = if t < HIT_S { 0.0 } else { 0.07 * std.f32.exp(-9.0 * after) * std.f32.sin(52.0 * after) }
+            let eye = v(1.3 - 0.25 * t, 2.7 + kick, 11.4 - 0.45 * t)
+            let aim = v(0.0, 2.0 - 0.12 * t + kick, 0.0)
+            let cam = bloodshot.Camera3D.photograph(eye, aim, aim.sub(eye).length(), 0.24, 0.49, 8.0)
+            stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
+                spp: 48u32, bounces: 5u32, sample_key: .Some(77u64), denoise_passes: 3u32, coverage_filter: 0.62
+                environment: v(0.09, 0.095, 0.105), exposure: 1.2
+            })
+            let print = bloodshot.Material3D {
+                albedo: v(1.0, 1.0, 1.0), albedo_map: r.photo, roughness: 0.45
+                clearcoat: r.look.gloss, coat_roughness: 0.12
+            }
+            let clay = bloodshot.Material3D { albedo: v(0.80, 0.70, 0.56), roughness: 0.85 }
+            for i in 0..r.chips.len() {
+                let pose = r.flight.at(i, t - HIT_S)
+                pose.origin = pose.origin.add(v(0.0, lift(t, r.look.gravity), 0.0))
+                stage.scene3d.instance(r.chips[i].face, pose, print)
+                stage.scene3d.instance(r.chips[i].stock, pose, clay)
+            }
+            stage.scene3d.instance(r.sweep, bloodshot.Transform3D {}, bloodshot.Material3D {
+                albedo: v(0.05, 0.065, 0.09), roughness: 0.6
+            })
+            let up = v(0.0, 1.0, 0.0)
+            stage.scene3d.area_light(r.card, v(r.look.light, 7.0, 7.0), v(0.0, 1.4, 0.0), up, 4.2, 4.2, v(620.0, 590.0, 545.0))
+            stage.scene3d.area_light(r.card, v(5.4, 4.0, -3.0), v(0.0, 1.0, 0.0), up, 1.4, 4.2, v(150.0, 175.0, 215.0))
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+                log_contrast: 1.03, bloom_threshold: 1.6, bloom_intensity: 0.03, bloom_radius_px: 18.0, vignette: 0.14
+            })
+        }
+    }
+}
+
+priv fn build(path: str, look: Look) -> bloodshot.Scene<Tile> needs { std.sys.Fs, bloodshot.Host, bloodshot.TextHost } fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let picture = bloodshot.decode_image_rgba(path)?
+    let photo = g.image(picture.width, picture.height, picture.rgba.view_of())?
+    // The longer side of the photo is SIDE; the tile keeps the photo's shape.
+    let longest = std.num.max<u32>(picture.width, picture.height).to_f32()
+    let wide = SIDE * picture.width.to_f32() / longest
+    let high = SIDE * picture.height.to_f32() / longest
+    let chips = g.fractured_panel(wide, high, 0.075, look.pieces, look.pieces, 5u32)?
+    let start: Vec<bloodshot.Tumble3D> = []
+    let hulls: Vec<bloodshot.Support3D> = []
+    for i in 0..chips.len() {
+        let hull = bloodshot.Support3D {}
+        hull.add(g, chips[i].face, v(0.0, 0.0, 0.0))
+        hull.add(g, chips[i].stock, v(0.0, 0.0, 0.0))
+        let half = v(0.03, 0.03, 0.0375)
+        for q in hull.points.view_of() {
+            half = v(std.num.max<f32>(half.x, std.f32.abs(q.x)), std.num.max<f32>(half.y, std.f32.abs(q.y)), half.z)
+        }
+        hulls.push(move hull)
+        let c = chips[i].pivot.add(v(0.0, 0.5 * high + 0.002, 0.0))
+        // The crack runs out from where the lower edge lands.
+        let from = c.sub(v(0.35, 0.0, 0.0))
+        let far = from.length()
+        let power = 5.4 / (0.65 + far)
+        let a = i.to_f32() * 2.4
+        start.push(bloodshot.Tumble3D {
+            center: c, half, release_s: far / 28.0
+            velocity: v(from.x / (far + 0.1) * power, 0.9 * power * std.f32.abs(std.f32.sin(1.3 * a)) - 1.6 * far
+                        0.4 + (0.9 + power * 0.55) * std.f32.sin(3.7 * a))
+            // Mostly tipping backwards, so the printed side tends to land up.
+            spin: v(-2.6 + 2.0 * std.f32.sin(a), 2.4 * std.f32.cos(1.7 * a), 3.0 * std.f32.sin(2.3 * a))
+        })
+    }
+    let bin = bloodshot.Bin3D { low: v(-9.0, 0.0, -6.0), high: v(9.0, 9.0, 7.0), gravity: look.gravity, restitution: 0.3, friction: 0.3 }
+    let flight = bin.toss(start.view_of(), hulls.view_of(), 2.6)?
+    let track = audio.sfx.Track.new(bloodshot.ms(LENGTH_MS), 48000u32)
+    track.add_cinema_impact(HIT_S.to_f64(), 120.0, -8.0)
+    let n: u64 = 0
+    for hit in flight.impacts.view_of() {
+        if hit.speed < 1.0 { continue }
+        n += 1
+        if n > 40 && n % 4 != 0 && hit.time_s < 0.35 { continue }
+        track.add_harmonic_tick((HIT_S + hit.time_s).to_f64(), 2100.0 + (hit.piece * 137 % 2600).to_f64()
+                                ui.clamp01(0.5 + hit.point.x * 0.12) * 2.0 - 1.0, -34.0 + 2.2 * std.num.min<f32>(hit.speed, 6.0))
+    }
+    bloodshot.write_wav_i16("out/photo_break.wav", track.master_clean(-18.0, -2.0))?
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Fall")
+    seq.seek(bloodshot.ms(950))
+    let _ = seq.beat("Break")
+    seq.seek(bloodshot.ms(LENGTH_MS))
+    bloodshot.Scene<Tile> {
+        title: "Photo Break", duration_ns: bloodshot.ms(LENGTH_MS), spec: bloodshot.CanvasSpec.hd1080p60()
+        tl: seq.compile_timeline()?, audio: [bloodshot.AudioClip.single("out/photo_break.wav")]
+        rig: Tile {
+            chips: move chips, flight: move flight, photo, look
+            sweep: g.add(bloodshot.Mesh3D.cyclorama(44.0, 14.0, -10.0, 4.0, 16.0)), card: g.add(bloodshot.Mesh3D.panel())
+        }
+        geometry: move g
+    }
+}
+
+/// Reads the controls, then renders.
+priv fn film(move params: bloodshot.FilmParams) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} fails { bloodshot.Error } {
+    params.apply_cli_overrides()?
+    let photo = params.text(bloodshot.TextParam { name: "photo", initial: "samples/photo.jpg", min_bytes: 1, max_bytes: 1000, help: "Your picture: JPG, PNG, WebP or HEIC" })?
+    let gravity = params.float(bloodshot.FloatParam { name: "gravity", domain: .Sim, initial: 19.0, min: 2.0, max: 60.0, help: "Pull towards the floor" })?
+    let light = params.float(bloodshot.FloatParam { name: "light", domain: .Look, initial: -5.0, min: -9.0, max: 9.0, help: "Main light, from left (-9) to right (9)" })?
+    let gloss = params.float(bloodshot.FloatParam { name: "gloss", domain: .Look, initial: 0.5, min: 0.0, max: 1.0, help: "Shine of the glaze" })?
+    let pieces = params.integer(bloodshot.IntParam { name: "pieces", domain: .Geo, initial: 9, min: 3, max: 16, help: "Pieces along each side" })?
+    match params.finish()? {
+        .Some(opts) => bloodshot.run_scene_cli(build(photo, Look { gravity: gravity.to_f32(), light: light.to_f32(), gloss: gloss.to_f32(), pieces: pieces.to_u64() })?, opts)
+        .None => 0u8
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { u => return cli.report(u) }
+        try { film(move params)? } catch {
+            e => { std.sys.Stdio.eprintln("Photo Break: ${e.detail}"); 1u8 }
+        }
+    }
+}

@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Bloodshot itself, and what the films make
+/bloodshot/
+/out/
+.DS_Store
