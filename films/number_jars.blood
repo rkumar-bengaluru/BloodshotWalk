@@ -80,7 +80,7 @@ impl bloodshot.Painter for Jars {
             let below: f32 = if r.tall { 650.0 } else { 446.0 }
             let paper = ui.Color.srgb(246u8, 240u8, 218u8, 1.0)
             bloodshot.draw_text_spec(mut view, mut stage, "key", r.key, bloodshot.TextSpec {
-                x: middle - 0.5 * r.key_w, y: if r.tall { 190.0 } else { 40.0 }, size_pt: 20.0, face: ui.FACE_MEDIUM, ink: paper
+                x: middle - 0.5 * r.key_w, y: if r.tall { 750.0 } else { 40.0 }, size_pt: 20.0, face: ui.FACE_MEDIUM, ink: paper
             })
             for side in 0..2 {
                 let x: f32 = if side == 0 { middle - gap } else { middle + gap }
