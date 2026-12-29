@@ -39,6 +39,8 @@ Building a film for the first time takes about 30 seconds more.
 
 ## Break your own photo
 
+See it in 72 seconds: [the video](https://youtu.be/psUooRJYHuM), or [the Short](https://youtu.be/ry_oRIOcr6g).
+
 ```sh
 scripts/film.sh photo_break --set photo=/path/to/my-photo.jpg
 ```
