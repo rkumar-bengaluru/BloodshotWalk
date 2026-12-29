@@ -1,0 +1,204 @@
+/// Tune Fall. Eight dominoes; each one lands on the next exactly on a note of the tune.
+/// Try --set tune=my.wav --set notes=auto, or list eight times in seconds in a text file.
+namespace bloodshot.tune_fall
+
+priv const COUNT: u64 = 8
+priv const TALL: f32 = 1.7
+priv const THICK: f32 = 0.26
+priv const GAP: f32 = 0.86
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+@derive(Copy)
+priv struct Row { notes: [f32; 8], length_s: f32, tall: bool, close: bool, stone: bloodshot.MeshId, sweep: bloodshot.MeshId, card: bloodshot.MeshId }
+
+/// How far domino i may lean before its top edge passes the face of a neighbour leaning by `next`.
+priv fn lean_limit(next: f32) -> f32 {
+    let low: f32 = 0.0
+    let high: f32 = 1.5
+    for _ in 0..22 {
+        let a = 0.5 * (low + high)
+        // Corner in the neighbour's frame, whose pivot is its lower right edge.
+        let x = TALL * std.f32.sin(a) - GAP - THICK
+        let y = TALL * std.f32.cos(a)
+        let across = x * std.f32.cos(next) - y * std.f32.sin(next)
+        if across > -THICK { high = a } else { low = a }
+    }
+    low
+}
+
+priv fn leans(t: f32, notes: [f32; 8]) -> [f32; 8] {
+    let out: [f32; 8] = [0.0; 8]
+    let contact = std.f32.asin(GAP / TALL)
+    let k: u64 = COUNT
+    while k > 0 {
+        k -= 1
+        let begin = notes[k]
+        if t <= begin { continue }
+        if k + 1 == COUNT {
+            let u = ui.clamp01((t - begin) / 0.62)
+            out[k] = 1.5707963 * u * u
+        } else if t < notes[k + 1] {
+            let u = (t - begin) / (notes[k + 1] - begin)
+            out[k] = contact * u * u
+        } else {
+            out[k] = lean_limit(out[k + 1])
+        }
+    }
+    out
+}
+
+impl bloodshot.Painter for Row {
+    fn draw(r: Row, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
+        view.stack("row", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _view =>
+            let t = bloodshot.secs(sample.t_ns)
+            // One slow move from the first domino towards the last, however long the tune is.
+            let u = t / r.length_s
+            // Tall, look along the row, with the dominoes falling towards the camera.
+            let eye = if r.tall { v(14.6 - 0.9 * u, 9.4 - 0.6 * u, 8.2) } else { v(-2.4 + 3.5 * u, 3.5, 11.9) }
+            let aim = if r.tall { v(0.8 + 1.1 * u, 0.5, 0.0) } else { v(-0.5 + 1.12 * u, 0.75, 0.0) }
+            if r.close {
+                eye = v(4.6, 2.1, if r.tall { 15.0 } else { 7.2 })
+                aim = v(2.3, 0.8, 0.0)
+            }
+            let cam = bloodshot.Camera3D.photograph(eye, aim, aim.sub(eye).length(), 0.24, 0.49, 8.0)
+            stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
+                spp: 48u32, bounces: 5u32, sample_key: .Some(77u64), denoise_passes: 3u32, coverage_filter: 0.62
+                environment: v(0.05, 0.055, 0.07), exposure: 1.2
+            })
+            let inks: [bloodshot.V3; 8] = [
+                v(0.62, 0.04, 0.03), v(0.75, 0.16, 0.02), v(0.80, 0.42, 0.02), v(0.22, 0.45, 0.08)
+                v(0.02, 0.38, 0.33), v(0.02, 0.17, 0.55), v(0.14, 0.06, 0.48), v(0.50, 0.04, 0.27)
+            ]
+            let lean = leans(t, r.notes)
+            for i in 0..COUNT {
+                let since = t - r.notes[i]
+                let glow = if since < 0.0 { 0.0 } else { std.f32.exp(-3.2 * since) }
+                let foot = (i.to_f32() - 3.5) * (GAP + THICK) + 0.5 * THICK
+                let s = std.f32.sin(lean[i])
+                let c = std.f32.cos(lean[i])
+                let x = v(c, -s, 0.0)
+                let y = v(s, c, 0.0)
+                stage.scene3d.instance(r.stone, bloodshot.Transform3D {
+                    x, y, origin: v(foot, 0.0, 0.0).sub(x.mul(0.5 * THICK)).add(y.mul(0.5 * TALL))
+                }, bloodshot.Material3D {
+                    albedo: inks[i], roughness: 0.35, clearcoat: 0.8, coat_roughness: 0.1
+                    print_color: inks[i].mul(1.4).add(v(0.12, 0.12, 0.12)), print_mix: 0.85 * glow
+                })
+            }
+            stage.scene3d.instance(r.sweep, bloodshot.Transform3D {}, bloodshot.Material3D {
+                albedo: v(0.05, 0.06, 0.085), roughness: 0.4
+            })
+            let up = v(0.0, 1.0, 0.0)
+            stage.scene3d.area_light(r.card, v(-5.0, 7.0, 6.0), v(0.0, 0.8, 0.0), up, 4.0, 4.0, v(420.0, 392.0, 345.0))
+            stage.scene3d.area_light(r.card, v(6.0, 4.0, -3.0), v(0.0, 0.8, 0.0), up, 1.4, 4.2, v(150.0, 175.0, 215.0))
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+                log_contrast: 1.03, bloom_threshold: 1.3, bloom_intensity: 0.07, bloom_radius_px: 22.0, vignette: 0.16
+            })
+        }
+    }
+}
+
+/// Eight onsets as far apart as the tune allows, so each domino has time to fall.
+priv fn choose(onsets: [u64]) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for k in 0..29 {
+        let gap = 1.6 - 0.05 * k.to_f32()
+        out.clear()
+        for at in onsets {
+            let s = bloodshot.secs(at)
+            if out.len() < COUNT && (out.len() == 0 || s - out[out.len() - 1] >= gap) { out.push(s) }
+        }
+        if out.len() == COUNT { break }
+    }
+    out
+}
+
+test "tune_fall: eight onsets, spread out" {
+    let onsets: Vec<u64> = []
+    for i in 0..40 { onsets.push(bloodshot.ms(i * 250)) }
+    let picked = choose(onsets.view_of())
+    assert picked.len() == COUNT && picked[1] - picked[0] > 0.9
+    assert choose([bloodshot.ms(0), bloodshot.ms(500)]).len() == 2
+}
+
+priv fn read_times(path: str) -> Vec<f32> needs { std.sys.Fs } fails { bloodshot.Error } {
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        _ => fail bloodshot.err(bloodshot.ErrorKind.Io, "cannot read $path")
+    }
+    let out: Vec<f32> = []
+    for line in text.trim().split("\n") {
+        out.push(try { std.num.parse_f64(line.trim())?.to_f32() } catch {
+            _ => fail bloodshot.err(bloodshot.ErrorKind.Io, "$path: $line is not a time in seconds")
+        })
+    }
+    out
+}
+
+priv fn build(tune: str, source: str, tall: bool, close: bool) -> bloodshot.Scene<Row> needs { std.sys.Fs, std.sys.Stdio, bloodshot.TextHost } fails { bloodshot.Error } {
+    let sound = bloodshot.read_wav(tune)?
+    let times = if source == "auto" { choose(bloodshot.detect_beats(sound).onsets_ns.view_of()) } else { read_times(source)? }
+    if times.len() != COUNT {
+        fail bloodshot.err(bloodshot.ErrorKind.Io, "the film needs $COUNT notes and got ${times.len()}")
+    }
+    let notes: [f32; 8] = [0.0; 8]
+    for i in 0..COUNT {
+        if times[i] < 0.0 || (i > 0 && times[i] - notes[i - 1] < 0.1) {
+            fail bloodshot.err(bloodshot.ErrorKind.Io, "note times must rise by at least 0.1 s")
+        }
+        notes[i] = times[i]
+        std.sys.Stdio.eprintln("domino ${i + 1} at ${notes[i]} s")
+    }
+    // End with the tune, or soon after the last domino has landed. The sound is cut to the film.
+    let whole = (sound.samples.len() / 2).to_f32() / sound.sample_rate.to_f32()
+    let length_s = std.num.max<f32>(notes[7] + 0.8, std.num.min<f32>(whole, notes[7] + 1.8))
+    let length_ns = bloodshot.ms((length_s * 1000.0 + 0.5).to_u64())
+    let track = audio.sfx.Track.new(length_ns, 48000u32)
+    track.mix_buffer(sound, 0, 0.0)
+    // An even loudness: a loud song would otherwise fail the sound check before the render.
+    bloodshot.write_wav_i16("out/tune_fall.wav", track.master_clean(-18.0, -2.0))?
+    let g = bloodshot.Geometry3D {}
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Tune")
+    seq.seek(length_ns)
+    bloodshot.Scene<Row> {
+        title: "Tune Fall", duration_ns: length_ns, spec: canvas(tall)
+        tl: seq.compile_timeline()?, audio: [bloodshot.AudioClip.single("out/tune_fall.wav")]
+        rig: Row {
+            notes, length_s, tall, close
+            stone: g.add(bloodshot.Mesh3D.slab(v(THICK, TALL, 1.0), 0.04))
+            sweep: g.add(bloodshot.Mesh3D.cyclorama(50.0, 14.0, -10.0, 4.0, 16.0)), card: g.add(bloodshot.Mesh3D.panel())
+        }
+        geometry: move g
+    }
+}
+
+/// 1920x1080, or 1080x1920 for phones.
+priv fn canvas(tall: bool) -> bloodshot.CanvasSpec {
+    let c = bloodshot.CanvasSpec.hd1080p60()
+    if tall { c.with_size_px(c.height_px, c.width_px) } else { c }
+}
+
+/// Reads the controls, then renders.
+priv fn film(move params: bloodshot.FilmParams) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} fails { bloodshot.Error } {
+    params.apply_cli_overrides()?
+    let tune = params.text(bloodshot.TextParam { name: "tune", initial: "samples/tune.wav", min_bytes: 1, max_bytes: 1000, help: "Your music, as a WAV file" })?
+    let notes = params.text(bloodshot.TextParam { name: "notes", initial: "samples/notes.txt", min_bytes: 1, max_bytes: 1000, help: "Eight times in seconds, one a line, or auto to listen for them" })?
+    let shot = params.choice(bloodshot.ChoiceParam { name: "shot", initial: "whole", choices: ["whole", "close"], domain: .Camera, help: "whole, or close: near the last four dominoes" })?
+    let shape = params.choice(bloodshot.ChoiceParam { name: "shape", initial: "wide", choices: ["wide", "tall"], domain: .Camera, help: "wide is 1920x1080, tall is 1080x1920 for phones" })?
+    match params.finish()? {
+        .Some(opts) => bloodshot.run_scene_cli(build(tune, notes, shape == "tall", shot == "close")?, opts)
+        .None => 0u8
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { u => return cli.report(u) }
+        try { film(move params)? } catch {
+            e => { std.sys.Stdio.eprintln("Tune Fall: ${e.detail}"); 1u8 }
+        }
+    }
+}
