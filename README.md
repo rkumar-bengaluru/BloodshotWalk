@@ -3,6 +3,8 @@
 Make short 3D films from **your own photo, numbers or music**, on your Mac, with [Bloodshot](https://github.com/anomalyco/bloodshot).
 Each film is one text file of code. There is no 3D program to learn.
 
+**Watch on YouTube:** [Break your own photo](https://youtu.be/psUooRJYHuM) (72 seconds) · [the Short](https://youtu.be/ry_oRIOcr6g)
+
 ![A photo printed on a tile, shattering; two boxes of marbles; a row of falling dominoes](images/films.jpg)
 
 | Film | What it does | Render time on my Mac |
@@ -38,8 +40,6 @@ open out/photo_break.mp4
 Building a film for the first time takes about 30 seconds more.
 
 ## Break your own photo
-
-See it in 72 seconds: [the video](https://youtu.be/psUooRJYHuM), or [the Short](https://youtu.be/ry_oRIOcr6g).
 
 ```sh
 scripts/film.sh photo_break --set photo=/path/to/my-photo.jpg
