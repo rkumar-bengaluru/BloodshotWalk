@@ -3,7 +3,11 @@
 Make short 3D films from **your own photo, numbers or music**, on your Mac, with [Bloodshot](https://github.com/anomalyco/bloodshot).
 Each film is one text file of code. There is no 3D program to learn.
 
-**Watch on YouTube:** [Break your own photo](https://youtu.be/psUooRJYHuM) (72 seconds) · [the Short](https://youtu.be/ry_oRIOcr6g)
+**Watch on YouTube:**
+
+- [Break your own photo](https://youtu.be/psUooRJYHuM) (72 seconds) · [the Short](https://youtu.be/ry_oRIOcr6g)
+- [Turn two numbers into marbles](https://youtu.be/3BlskNBpf9M) (73 seconds) · [Short 1](https://youtu.be/w8NYul8_FF8) · [Short 2](https://youtu.be/boErmBdpb6U)
+- [Let a tune push the dominoes](https://youtu.be/e52IXraYRAo) (75 seconds) · [the Short](https://youtu.be/pmO5iotADHc)
 
 ![A photo printed on a tile, shattering; two boxes of marbles; a row of falling dominoes](images/films.jpg)
 
