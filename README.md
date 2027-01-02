@@ -8,6 +8,9 @@ Each film is one text file of code. There is no 3D program to learn.
 - [Break your own photo](https://youtu.be/psUooRJYHuM) (72 seconds) · [the Short](https://youtu.be/ry_oRIOcr6g)
 - [Turn two numbers into marbles](https://youtu.be/3BlskNBpf9M) (73 seconds) · [Short 1](https://youtu.be/w8NYul8_FF8) · [Short 2](https://youtu.be/boErmBdpb6U)
 - [Let a tune push the dominoes](https://youtu.be/e52IXraYRAo) (75 seconds) · [the Short](https://youtu.be/pmO5iotADHc)
+- [Same film, new look](https://youtu.be/Th7VTUyj7fE) (73 seconds) · [the Short](https://youtu.be/6iw09iKlfbQ)
+
+Or watch them in order: [all four videos](https://www.youtube.com/playlist?list=PLCcbslSI9lfA) · [all five Shorts](https://www.youtube.com/playlist?list=PLbqozINbWBsQ)
 
 ![A photo printed on a tile, shattering; two boxes of marbles; a row of falling dominoes](images/films.jpg)
 
